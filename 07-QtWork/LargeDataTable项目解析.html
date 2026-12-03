@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1" name="viewport"/>
+<title>LargeDataTable项目解析</title>
+<style>
+:root { color-scheme: light; --ink:#253349; --muted:#718096; --line:#e1e7ee;
+  --accent:#2361ac; --canvas:#f3f5f8; --mono:Consolas,'Cascadia Code',monospace; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; scroll-padding-top:96px; }
+body { margin:0; background:var(--canvas); color:var(--ink);
+  font:16px/1.95 'Segoe UI','Microsoft YaHei',system-ui,sans-serif; }
+a { color:var(--accent); text-decoration:none; text-underline-offset:4px; }
+a:hover { text-decoration:underline; }
+a:focus-visible, .table-scroll:focus-visible { outline:3px solid #78a8df; outline-offset:4px; }
+.topbar { height:68px; position:sticky; top:0; z-index:10; background:#fffffff5;
+  backdrop-filter:blur(12px); border-bottom:1px solid var(--line); }
+.topbar-inner { max-width:1480px; height:100%; padding:0 40px; margin:auto;
+  display:flex; align-items:center; justify-content:space-between; gap:20px; }
+.brand { font-size:18px; font-weight:650; letter-spacing:.02em; color:var(--ink); }
+.brand-mark { display:inline-block; width:10px; height:10px; border-radius:3px;
+  background:var(--accent); margin-right:12px; }
+.topbar a { font-size:14px; font-weight:600; }
+.layout { display:grid; grid-template-columns:320px minmax(0,1fr); gap:30px;
+  max-width:1480px; margin:32px auto 90px; padding:0 40px; align-items:start; }
+.sidebar { position:sticky; top:100px; max-height:calc(100vh - 132px); min-width:0; }
+.sidebar-title { display:block; color:var(--muted); font-size:13px; font-weight:650;
+  letter-spacing:.1em; padding:4px 12px 14px; }
+.toc-list { max-height:calc(100vh - 180px); overflow-y:auto; scrollbar-width:thin;
+  scrollbar-gutter:stable; overscroll-behavior:contain; padding-right:10px; }
+.toc-row { display:flex; align-items:flex-start; gap:3px; }
+summary.toc-row { cursor:pointer; list-style:none; }
+summary.toc-row::-webkit-details-marker { display:none; }
+summary.toc-row::before { content:""; flex:0 0 6px; width:6px; height:6px;
+  border-right:1.5px solid #718096; border-bottom:1.5px solid #718096;
+  transform:rotate(-45deg); margin:15px 5px 0 6px; }
+.toc-branch[open] > summary::before { transform:rotate(45deg); margin-top:13px; }
+summary.toc-row:focus-visible { outline:2px solid #78a8df; outline-offset:2px; border-radius:7px; }
+.toc-leaf { padding-left:20px; }
+.toc-children { padding-left:12px; margin-left:8px; border-left:1px solid #dfe5ec; }
+.toc-list > .toc-branch,.toc-list > .toc-leaf { margin:5px 0; }
+.toc-link { display:block; flex:1; min-width:0; padding:7px 8px;
+  border-radius:7px; font-size:12.5px; line-height:1.65; overflow-wrap:anywhere; color:#52627a; }
+.toc-level-1 { font-size:13px; font-weight:650; color:#2d425e; }
+.toc-level-3,.toc-level-4,.toc-level-5,.toc-level-6 { color:#718096; }
+.toc-link[aria-current="location"] { color:var(--accent); background:#e2ecfa;
+  box-shadow:inset 3px 0 var(--accent); }
+.sidebar a:hover { background:#e5edf7; color:var(--accent); text-decoration:none; }
+main { min-width:0; }
+article { background:#fff; border:1px solid var(--line); border-radius:16px;
+  padding:28px 46px 56px; box-shadow:0 6px 24px #243b5310; overflow-wrap:anywhere; }
+article > :first-child { margin-top:8px; padding-top:0; border-top:0; }
+h1,h2,h3,h4,h5,h6 { color:#1c2e46; font-weight:650; line-height:1.55; }
+h1 { font-size:26px; margin:58px 0 22px; padding-top:36px; border-top:1px solid var(--line); }
+h2 { font-size:21px; margin:36px 0 14px; }
+h3 { font-size:18px; margin:28px 0 12px; }
+h4 { font-size:16px; margin:24px 0 10px; }
+h1:target,h2:target,h3:target,h4:target { color:var(--accent); }
+p { margin:15px 0; }
+strong { font-weight:650; color:#182d46; }
+ul,ol { padding-left:1.65em; margin:16px 0; }
+li { padding-left:4px; margin:5px 0; }
+blockquote { margin:20px 0; padding:5px 20px; color:#50617a; background:#f0f5fb;
+  border-left:3px solid #7ca7da; border-radius:0 8px 8px 0; }
+blockquote p { margin:8px 0; }
+hr { border:0; border-top:1px solid var(--line); margin:38px 0; }
+hr + h1 { border-top:0; padding-top:0; margin-top:34px; }
+code { font-family:var(--mono); font-size:.89em; background:#eef3f8; color:#314d70;
+  padding:2px 5px; border-radius:4px; }
+h1 code,h2 code,h3 code,h4 code { font-size:.88em; color:inherit; }
+pre { margin:22px 0; padding:20px 23px; border-radius:10px; background:#1d293b;
+  color:#e5eaf2; overflow-x:auto; line-height:1.75; tab-size:4; }
+pre code { font-size:13px; padding:0; background:transparent; border-radius:0;
+  color:inherit; white-space:pre; overflow-wrap:normal; }
+.table-scroll { max-width:100%; overflow-x:auto; margin:22px 0; border:1px solid var(--line);
+  border-radius:10px; scrollbar-width:thin; }
+table { width:100%; border-collapse:collapse; font-size:14px; line-height:1.8; }
+th { padding:12px 16px; text-align:left; font-weight:650; background:#edf2f8; color:#3a506d; }
+td { padding:12px 16px; vertical-align:top; border-top:1px solid #e8edf3; }
+tbody tr:nth-child(even) { background:#fafbfd; }
+.file-directory th:first-child,.file-directory td:first-child { width:290px; }
+.file-directory tbody tr:hover { background:#f0f6ff; }
+.file-link { display:inline-block; }
+.file-link code { color:var(--accent); background:#eaf1fb; line-height:1.75; }
+.file-link:hover code { background:#dae8fb; }
+.return-link { position:fixed; right:28px; bottom:26px; z-index:20; background:#2361ac;
+  color:white; border:1px solid #ffffff40; box-shadow:0 5px 20px #173f7138;
+  border-radius:50px; padding:10px 19px; font-size:14px; font-weight:600; }
+.return-link:hover { background:#194f91; text-decoration:none; }
+@media (min-width:1600px) { article { padding-left:60px; padding-right:60px; } }
+@media (max-width:1100px) { .layout { grid-template-columns:260px minmax(0,1fr); gap:20px;
+  padding:0 24px; } article { padding:24px 28px 40px; } .topbar-inner { padding:0 24px; } }
+@media (max-width:800px) { .sidebar { display:none; } .layout { display:block; padding:0 14px;
+  margin-top:18px; } article { padding:20px 20px 36px; border-radius:12px; }
+  .topbar-inner { padding:0 20px; } .brand { font-size:16px; } h1 { font-size:23px; }
+  h2 { font-size:19px; } body { font-size:15px; } pre { padding:16px; }
+  .file-directory th:first-child,.file-directory td:first-child { min-width:230px; }
+  .file-directory td:nth-child(2) { min-width:260px; } .return-link { right:18px; bottom:18px; } }
+@media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+@media print { body { background:white; } .topbar,.sidebar,.return-link { display:none; }
+  .layout { display:block; margin:0; padding:0; } article { border:0; box-shadow:none; padding:0; }
+  pre { white-space:pre-wrap; } pre code { white-space:pre-wrap; } .table-scroll { overflow:visible; }
+  a { color:inherit; } }
+
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+pre .hll { background-color: #49483e }
+pre { background: #272822; color: #f8f8f2 }
+pre .c { color: #75715e } /* Comment */
+pre .err { color: #960050; background-color: #1e0010 } /* Error */
+pre .esc { color: #f8f8f2 } /* Escape */
+pre .g { color: #f8f8f2 } /* Generic */
+pre .k { color: #66d9ef } /* Keyword */
+pre .l { color: #ae81ff } /* Literal */
+pre .n { color: #f8f8f2 } /* Name */
+pre .o { color: #f92672 } /* Operator */
+pre .x { color: #f8f8f2 } /* Other */
+pre .p { color: #f8f8f2 } /* Punctuation */
+pre .ch { color: #75715e } /* Comment.Hashbang */
+pre .cm { color: #75715e } /* Comment.Multiline */
+pre .cp { color: #75715e } /* Comment.Preproc */
+pre .cpf { color: #75715e } /* Comment.PreprocFile */
+pre .c1 { color: #75715e } /* Comment.Single */
+pre .cs { color: #75715e } /* Comment.Special */
+pre .gd { color: #f92672 } /* Generic.Deleted */
+pre .ge { color: #f8f8f2; font-style: italic } /* Generic.Emph */
+pre .gr { color: #f8f8f2 } /* Generic.Error */
+pre .gh { color: #f8f8f2 } /* Generic.Heading */
+pre .gi { color: #a6e22e } /* Generic.Inserted */
+pre .go { color: #66d9ef } /* Generic.Output */
+pre .gp { color: #f92672; font-weight: bold } /* Generic.Prompt */
+pre .gs { color: #f8f8f2; font-weight: bold } /* Generic.Strong */
+pre .gu { color: #75715e } /* Generic.Subheading */
+pre .gt { color: #f8f8f2 } /* Generic.Traceback */
+pre .kc { color: #66d9ef } /* Keyword.Constant */
+pre .kd { color: #66d9ef } /* Keyword.Declaration */
+pre .kn { color: #f92672 } /* Keyword.Namespace */
+pre .kp { color: #66d9ef } /* Keyword.Pseudo */
+pre .kr { color: #66d9ef } /* Keyword.Reserved */
+pre .kt { color: #66d9ef } /* Keyword.Type */
+pre .ld { color: #e6db74 } /* Literal.Date */
+pre .m { color: #ae81ff } /* Literal.Number */
+pre .s { color: #e6db74 } /* Literal.String */
+pre .na { color: #a6e22e } /* Name.Attribute */
+pre .nb { color: #f8f8f2 } /* Name.Builtin */
+pre .nc { color: #a6e22e } /* Name.Class */
+pre .no { color: #66d9ef } /* Name.Constant */
+pre .nd { color: #a6e22e } /* Name.Decorator */
+pre .ni { color: #f8f8f2 } /* Name.Entity */
+pre .ne { color: #a6e22e } /* Name.Exception */
+pre .nf { color: #a6e22e } /* Name.Function */
+pre .nl { color: #f8f8f2 } /* Name.Label */
+pre .nn { color: #f8f8f2 } /* Name.Namespace */
+pre .nx { color: #a6e22e } /* Name.Other */
+pre .py { color: #f8f8f2 } /* Name.Property */
+pre .nt { color: #f92672 } /* Name.Tag */
+pre .nv { color: #f8f8f2 } /* Name.Variable */
+pre .ow { color: #f92672 } /* Operator.Word */
+pre .pm { color: #f8f8f2 } /* Punctuation.Marker */
+pre .w { color: #f8f8f2 } /* Text.Whitespace */
+pre .mb { color: #ae81ff } /* Literal.Number.Bin */
+pre .mf { color: #ae81ff } /* Literal.Number.Float */
+pre .mh { color: #ae81ff } /* Literal.Number.Hex */
+pre .mi { color: #ae81ff } /* Literal.Number.Integer */
+pre .mo { color: #ae81ff } /* Literal.Number.Oct */
+pre .sa { color: #e6db74 } /* Literal.String.Affix */
+pre .sb { color: #e6db74 } /* Literal.String.Backtick */
+pre .sc { color: #e6db74 } /* Literal.String.Char */
+pre .dl { color: #e6db74 } /* Literal.String.Delimiter */
+pre .sd { color: #e6db74 } /* Literal.String.Doc */
+pre .s2 { color: #e6db74 } /* Literal.String.Double */
+pre .se { color: #ae81ff } /* Literal.String.Escape */
+pre .sh { color: #e6db74 } /* Literal.String.Heredoc */
+pre .si { color: #e6db74 } /* Literal.String.Interpol */
+pre .sx { color: #e6db74 } /* Literal.String.Other */
+pre .sr { color: #e6db74 } /* Literal.String.Regex */
+pre .s1 { color: #e6db74 } /* Literal.String.Single */
+pre .ss { color: #e6db74 } /* Literal.String.Symbol */
+pre .bp { color: #f8f8f2 } /* Name.Builtin.Pseudo */
+pre .fm { color: #a6e22e } /* Name.Function.Magic */
+pre .vc { color: #f8f8f2 } /* Name.Variable.Class */
+pre .vg { color: #f8f8f2 } /* Name.Variable.Global */
+pre .vi { color: #f8f8f2 } /* Name.Variable.Instance */
+pre .vm { color: #f8f8f2 } /* Name.Variable.Magic */
+pre .il { color: #ae81ff } /* Literal.Number.Integer.Long */</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+<span class="brand"><span aria-hidden="true" class="brand-mark"></span>LargeDataTable项目解析</span>
+<a href="#file-directory">文件目录</a>
+</div></header>
+<div class="layout">
+<nav aria-label="文档目录" class="sidebar">
+<a class="sidebar-title" href="#file-directory">目录</a>
+<div class="toc-list"><details class="toc-branch"><summary class="toc-row"><a class="toc-link toc-level-1" href="#section-001">ToDoList</a></summary><div class="toc-children"><div class="toc-row toc-leaf"><a class="toc-link toc-level-2" href="#section-002">把这个项目的后端打包成一个.dll，然后再另一个项目里面去使用他</a></div></div></details>
+<div class="toc-row toc-leaf"><a class="toc-link toc-level-1" href="#section-003">项目概览</a></div>
+<div class="toc-row toc-leaf"><a class="toc-link toc-level-1" href="#file-directory">各个文件的作用</a></div>
+<details class="toc-branch"><summary class="toc-row"><a class="toc-link toc-level-1" href="#section-005">LargeFileStore.h/.cpp</a></summary><div class="toc-children"><details class="toc-branch"><summary class="toc-row"><a class="toc-link toc-level-2" href="#section-006">QVariant的用法</a></summary><div class="toc-children"><div class="toc-row toc-leaf"><a class="toc-link toc-level-3" href="#section-007">标准库中有两个相近的工具，都是 C++17 引入的。</a></div></div></details>
+<div class="toc-row toc-leaf"><a class="toc-link toc-level-2" href="#section-008">视图的更新顺序</a></div>
+<details class="toc-branch"><summary class="toc-row"><a class="toc-link toc-level-2" href="#section-009">一些细节点</a></summary><div class="toc-children"><div class="toc-row toc-leaf"><a class="toc-link toc-level-3" href="#section-010">注意下标是从0开始的</a></div></div></details></div></details>
+<div class="toc-row toc-leaf"><a class="toc-link toc-level-1" href="#section-011">PagedTableModel.h/.cpp</a></div>
+<div class="toc-row toc-leaf"><a class="toc-link toc-level-1" href="#section-012">MainWidget.h/.cpp</a></div>
+<div class="toc-row toc-leaf"><a class="toc-link toc-level-1" href="#section-013">main.cpp</a></div>
+<div class="toc-row toc-leaf"><a class="toc-link toc-level-1" href="#section-014">工程配置与资源文件</a></div></div>
+</nav>
+<main><article id="note-content"><h1 id="section-001">ToDoList</h1>
+<h2 id="section-002">把这个项目的后端打包成一个.dll，然后再另一个项目里面去使用他</h2>
+<h1 id="section-003">项目概览</h1>
+<h1 id="file-directory">各个文件的作用</h1>
+<h1 id="section-005"><code>LargeFileStore.h/.cpp</code></h1>
+<h2 id="section-006">QVariant的用法</h2>
+<p><code>QVariant</code> 是 Qt 提供的<strong>通用值类型</strong>：它可以保存字符串、整数、小数等不同类型的值，并记住当前保存的类型。</p>
+<p>一个 <code>QVariant</code> 同一时刻保存一个值；重新赋值时，可以换成另一种类型。</p>
+<p>普通容器要求元素类型统一，例如：</p>
+<pre><code class="language-cpp">QVector&lt;int&gt; vecValues;  // 每个元素都是 int
+</code></pre>
+<p>但一条表格记录可能是“姓名、年龄、分数”，分别是字符串、整数、小数。因此我们使用：</p>
+<pre><code class="language-cpp">QVector&lt;QVariant&gt; vecValues;
+
+vecValues.append(QStringLiteral("张三")); // 保存字符串
+vecValues.append(20);                     // 保存整数
+vecValues.append(95.5);                   // 保存小数
+</code></pre>
+<p>容器里每个元素的类型仍然统一为 <code>QVariant</code>，只是<strong>各个 QVariant 内部保存的值类型可以不同</strong>。这里的 <code>20</code> 仍然是整数，没有被统一转成字符串。</p>
+<p>读取时，可以转换为需要的类型：</p>
+<pre><code class="language-cpp"><span class="n">QString</span><span class="w"> </span><span class="n">strName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">vecValues</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">toString</span><span class="p">();</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">nAge</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">vecValues</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">toInt</span><span class="p">();</span>
+<span class="kt">double</span><span class="w"> </span><span class="n">dScore</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">vecValues</span><span class="p">[</span><span class="mi">2</span><span class="p">].</span><span class="n">toDouble</span><span class="p">();</span>
+</code></pre>
+<p>另外，区分这两种写法：</p>
+<ul>
+<li><code>#include &lt;QVariant&gt;</code>：引入 <code>QVariant</code> 的头文件。</li>
+<li><code>QVector&lt;QVariant&gt;</code>：指定这个容器的元素类型是 <code>QVariant</code>。</li>
+</ul>
+<p>所以，<code>m_vecValues</code> 就是用一组 <code>QVariant</code>，按列顺序保存一行中不同类型的字段值。</p>
+<h3 id="section-007">标准库中有两个相近的工具，都是 C++17 引入的。</h3>
+<div aria-label="表格" class="table-scroll" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>工具</th>
+<th>支持哪些类型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>std::variant&lt;int, double, std::string&gt;</code></td>
+<td>只能保存事先列出的类型之一</td>
+</tr>
+<tr>
+<td><code>std::any</code></td>
+<td>不用事先列出类型，可以保存满足要求的可复制类型</td>
+</tr>
+</tbody>
+</table></div>
+<p>例如：</p>
+<pre><code class="language-cpp">std::variant&lt;int, double, std::string&gt; value = 20;
+value = std::string("张三");
+
+std::any other = 20;
+other = std::string("李四");
+</code></pre>
+<h2 id="section-008">视图的更新顺序</h2>
+<pre><code class="language-text">beginResetModel()       准备重置
+        ↓
+m_stPage = stPage       替换数据
+        ↓
+endResetModel()         重置完成
+</code></pre>
+<pre><code class="language-cpp">void PagedTableModel::SetPage(const STablePage &amp;stPage)
+{
+    // 通知视图：模型即将整体重置,作用是让依赖旧数据的对象，有机会在旧数据还有效时，完成必要的清理或记录。
+    beginResetModel();
+
+    // 将新页面保存到模型中。
+    m_stPage = stPage;
+
+    // 通知视图：重置完成，可以重新获取数据。作用是让依赖数据的对象知道：新数据已经就绪，可以按新状态重新工作。
+    endResetModel();
+}
+</code></pre>
+<h2 id="section-009">一些细节点</h2>
+<h3 id="section-010">注意下标是从0开始的</h3>
+<pre><code class="language-cpp">     // 防止行号或列号超出当前页面范围。
+    if(oIndex.row() &gt;= rowCount() || oIndex.column() &gt;= columnCount())
+    {//注意这里的oIndex的下标是从0开始的。
+        return QVariant();
+    }
+</code></pre>
+<h1 id="section-011"><code>PagedTableModel.h/.cpp</code></h1>
+<h1 id="section-012"><code>MainWidget.h/.cpp</code></h1>
+<h1 id="section-013"><code>main.cpp</code></h1>
+<h1 id="section-014">工程配置与资源文件</h1>
+</article></main>
+</div>
+<a class="return-link" href="#file-directory">↑ 返回目录</a>
+<script>
+function markCurrentHeading() {
+  for (const link of document.querySelectorAll('.toc-link')) {
+    if (link.hash === location.hash) {
+      link.setAttribute('aria-current', 'location');
+      for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+        if (parent.classList.contains('toc-children')) parent.parentElement.open = true;
+      }
+    } else link.removeAttribute('aria-current');
+  }
+}
+addEventListener('hashchange', markCurrentHeading);
+markCurrentHeading();
+</script>
+</body>
+</html>

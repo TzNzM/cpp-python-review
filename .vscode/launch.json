@@ -8,10 +8,10 @@
       "args": [],
       "stopAtEntry": false,
       "externalConsole": true,
-      "cwd": "d:/Learning Documents/WorkFinding/cpp-python-review/01-cpp/practice/day6",
-      "program": "d:/Learning Documents/WorkFinding/cpp-python-review/01-cpp/practice/day6/build/Debug/outDebug",
+      "cwd": "d:/Learning Documents/WorkFinding/lc-plugin-template/cpp-template/leetcode/editor/cn",
+      "program": "d:/Learning Documents/WorkFinding/lc-plugin-template/cpp-template/leetcode/editor/cn/build/Debug/outDebug",
       "MIMode": "gdb",
-      "miDebuggerPath": "D:/mingw64/bin/gdb.exe",
+      "miDebuggerPath": "D:/Qt/Tools/mingw730_64/bin/gdb.exe",
       "setupCommands": [
         {
           "description": "Enable pretty-printing for gdb",

@@ -24,6 +24,20 @@ NoWheelSpinBox::NoWheelSpinBox(QWidget *pParent)
 //connect(发送信号的对象, 信号, 接收信号的对象, 槽函数);
 //& 用来取得“成员函数的地址”，更准确说是成员函数指针
 connect(pBrowseFileButton,&QPushButton::clicked,this,&MainWidget::OnBrowseFileClicked);
+## QOverload 函数的用法
+它的作用是：告诉 connect，连接 valueChanged 信号中“参数为 int”的那个版本。
+
+你使用的 Qt 5.14.2 中，有两个同名信号：
+void valueChanged(int);
+void valueChanged(const QString &);
+它们名字相同、参数不同，这叫函数重载。因此只写：
+&QSpinBox::valueChanged
+编译器无法确定你想选哪一个。
+
+写成：
+QOverload<int>::of(&QSpinBox::valueChanged)
+就明确选择了：
+void valueChanged(int);
 
 ## 跨线程使用的案例
 **可以。子线程发出信号，主线程可以执行对应的槽函数。** 这也是 Qt 中后台任务更新界面的常见方式。
@@ -638,3 +652,448 @@ auto pServer = new ReliableTcpServer(this); //也可以
 
 所以这里加 `explicit`，主要是在表达接口意图：**传入父对象指针是在创建服务器对象，不应该被当成普通的自动类型转换。**
 
+# 5. 模型和视图
+
+```cpp
+// 创建模型和视图，通过 setModel 建立关联。
+PagedTableModel* pModel = new PagedTableModel(this);
+QTableView* pTable = new QTableView(this);
+pTable->setModel(pModel);
+```
+
+这三行代码分别完成了数据模型的创建、界面视图的创建，以及二者之间的关联。
+
+要理解为什么 Qt 要将模型和视图分开，最好先理解不分开会产生什么问题。
+
+## **一、什么是模型和视图？**
+
+![模型与视图关系](图片素材/Qt模型视图-01-模型与视图关系.svg)
+
+### **1. Model（模型）**
+
+模型负责管理数据，以及定义外部如何访问和修改数据。
+
+例如，你的 `PagedTableModel` 通常会继承 `QAbstractTableModel`：
+
+```cpp
+class PagedTableModel : public QAbstractTableModel
+{
+    // ...
+};
+```
+
+它主要负责回答以下问题：
+
+- 当前有多少行数据？
+- 当前有多少列数据？
+- 第 i 行、第 j 列的数据是什么？
+- 数据如何修改？
+- 如何加载下一页数据？
+- 数据发生变化后，如何通知外部？
+
+模型不需要关心这些数据最终是以表格、列表还是其他形式显示出来的。
+
+### **2. View（视图）**
+
+`QTableView` 是 Qt 提供的表格视图组件，主要负责界面展示和用户交互，例如绘制表格、调整列宽、滚动页面、选择单元格等。具体的单元格绘制和编辑通常由 Delegate（委托）协助完成。
+
+**QTableView 不负责维护实际的业务数据，而是通过模型提供的接口获取数据。**
+
+## **二、如果模型和视图不分开，会怎么样？**
+
+Qt 中有一个非常典型的对比，就是 `QTableWidget` 和 `QTableView`。
+
+### **方式一：使用 QTableWidget**
+
+```cpp
+QTableWidget* pTable = new QTableWidget(this);
+
+pTable->setRowCount(2);
+pTable->setColumnCount(3);
+
+pTable->setItem(0, 0, new QTableWidgetItem("张三"));
+pTable->setItem(0, 1, new QTableWidgetItem("22"));
+pTable->setItem(0, 2, new QTableWidgetItem("95"));
+
+pTable->setItem(1, 0, new QTableWidgetItem("李四"));
+pTable->setItem(1, 1, new QTableWidgetItem("23"));
+pTable->setItem(1, 2, new QTableWidgetItem("90"));
+```
+
+这种写法非常直观，直接向表格控件中填充数据。
+
+不过，假设你的业务层本身已经存在一个数据结构：
+
+```cpp
+struct Student
+{
+    QString name;
+    int age;
+    int score;
+};
+
+QVector<Student> students;
+```
+
+那么你就需要将 `students` 中的数据逐个转换成 `QTableWidgetItem`，再放入表格中。
+
+![业务数据与表格数据同步](图片素材/Qt模型视图-02-业务数据与表格数据同步.svg)
+
+业务数据和表格内部数据可能各自保存一份，需要额外维护同步关系。
+
+例如，当张三的成绩从 95 变成 100 时：
+
+```cpp
+students[0].score = 100;
+
+// 还需要同步修改界面
+pTable->item(0, 2)->setText("100");
+```
+
+如果忘记执行第二行，业务数据和界面显示的数据就不一致了。
+
+严格来说，`QTableWidget` 内部也使用了 Model/View 架构，只不过 Qt 将内部模型封装起来了，向开发者提供的是基于 Item 的操作接口。
+
+### **方式二：使用 QTableView + Model**
+
+采用模型和视图分离的方式后，可以直接让模型管理 `students`。
+
+```cpp
+class StudentModel : public QAbstractTableModel
+{
+private:
+    QVector<Student> students;
+
+public:
+    int rowCount(const QModelIndex& parent = QModelIndex())
+        const override
+    {
+        return parent.isValid() ? 0 : students.size();
+    }
+
+    int columnCount(const QModelIndex& parent = QModelIndex())
+        const override
+    {
+        return parent.isValid() ? 0 : 3;
+    }
+
+    QVariant data(const QModelIndex& index,
+                  int role = Qt::DisplayRole) const override
+    {
+        if (!index.isValid() || role != Qt::DisplayRole)
+            return QVariant();
+
+        const Student& student = students[index.row()];
+
+        switch (index.column())
+        {
+            case 0: return student.name;
+            case 1: return student.age;
+            case 2: return student.score;
+        }
+
+        return QVariant();
+    }
+};
+```
+
+这样，`QTableView` 就可以直接通过 `data()` 接口访问模型中的数据，而不需要你为每一个单元格创建一个 `QTableWidgetItem`。
+
+## **三、setModel() 之后，Qt 内部是怎么工作的？**
+
+```cpp
+pTable->setModel(pModel);
+```
+
+这行代码并不是将模型中的所有数据复制到视图中，而是**建立视图与模型之间的数据访问关系和变更通知机制**。
+
+当 `QTableView` 需要绘制界面时，其工作过程大致如下：
+
+![视图请求模型数据](图片素材/Qt模型视图-03-视图请求模型数据.svg)
+
+示意：视图主动向模型请求数据，实际调用顺序和次数由 Qt 决定。
+
+由于 `QAbstractTableModel` 定义了统一的虚函数接口，所以 `QTableView` 根本不需要知道你的 `PagedTableModel` 内部是如何实现的。
+
+你的数据可以来自：
+
+- QVector 或 std::vector
+- 本地文件
+- SQLite 数据库
+- 网络服务器
+- 分页缓存
+
+只要模型正确实现了相应的接口，`QTableView` 就能够正常工作。
+
+这里实际上也体现了 C++ 中的**多态、接口抽象和面向接口编程**。
+
+## **四、模型和视图分离的核心好处**
+
+### **1. 降低数据层与界面层之间的耦合**
+
+假设你最开始使用 `QVector` 存储数据：
+
+```cpp
+QVector<Student> students;
+```
+
+后来由于数据量太大，需要改成 SQLite 数据库。
+
+你只需要修改 Model 内部的数据获取逻辑，View 层的代码仍然是：
+
+```cpp
+pTable->setModel(pModel);
+```
+
+反过来，如果你想改变界面的展示方式，也不需要修改底层的数据管理逻辑。
+
+两者可以相对独立地开发、维护和测试。
+
+### **2. 同一个模型可以对应多个视图**
+
+这是 Qt Model/View 架构非常重要的一个优势。
+
+```cpp
+PagedTableModel* pModel = new PagedTableModel(this);
+
+QTableView* pTable1 = new QTableView(this);
+QTableView* pTable2 = new QTableView(this);
+QListView* pList = new QListView(this);
+
+pTable1->setModel(pModel);
+pTable2->setModel(pModel);
+pList->setModel(pModel);
+```
+
+QTableView 1
+
+表格展示
+
+QTableView 2
+
+另一表格
+
+QListView
+
+列表展示
+
+![多视图共享模型箭头](图片素材/Qt模型视图-04-多视图共享模型箭头.svg)
+
+**PagedTableModel**
+
+统一管理数据
+
+三个视图共用同一个模型，不需要分别维护三份业务数据。其中 `QListView` 可以通过 `setModelColumn()` 指定显示模型中的哪一列。
+
+### **3. 通过信号槽机制实现界面自动更新**
+
+这是 Qt 模型和视图分离后非常实用的一个功能。
+
+假设在 Model 中定义一个修改成绩的函数：
+
+```cpp
+void StudentModel::updateScore(int row, int score)
+{
+    students[row].score = score;
+
+    QModelIndex idx = index(row, 2);
+
+    emit dataChanged(idx, idx, {Qt::DisplayRole});
+}
+```
+
+这里的 `dataChanged()` 是 `QAbstractItemModel` 提供的信号。
+
+当模型发出这个信号后，所有关联的视图都会收到通知，并重新获取相应的数据。
+
+你不需要手动调用每一个表格的更新函数。
+
+交互演示：修改 Model 中的数据
+
+**StudentModel**
+
+**95**
+
+0 分
+
+100 分
+
+emit dataChanged()
+
+QTableView 1
+
+| 姓名 | 成绩 |
+| --- | --- |
+| 张三 | 95 |
+| 李四 | 90 |
+
+QTableView 2
+
+| 姓名 | 成绩 |
+| --- | --- |
+| 张三 | 95 |
+| 李四 | 90 |
+
+重置数据
+
+拖动滑块修改模型中的成绩，两个视图会同步更新。
+
+当然，Qt 并不能自动感知 `QVector` 内部的数据变化，仍然需要 Model 正确发出相应的通知。
+
+常见的通知接口有：
+
+| 接口 | 作用 |
+| --- | --- |
+| `dataChanged()` | 通知已有数据发生修改 |
+| `beginInsertRows()` / `endInsertRows()` | 通知插入行 |
+| `beginRemoveRows()` / `endRemoveRows()` | 通知删除行 |
+| `beginResetModel()` / `endResetModel()` | 通知模型整体重置 |
+| `headerDataChanged()` | 通知表头数据变化 |
+
+### **4. 降低大规模数据展示的开销**
+
+这应该是你当前代码中使用 `PagedTableModel` 最值得关注的地方。
+
+假设现在有 100 万行数据，每行有 10 列。
+
+使用 `QTableWidget` 完整填充数据时，可能需要创建 1000 万个 `QTableWidgetItem` 对象，产生较大的内存占用和初始化开销。
+
+而使用 `QTableView + QAbstractTableModel` 时，视图通常按需请求当前展示区域所需要的数据，不需要为所有单元格提前创建独立的 Item 对象。
+
+假设总数据量为 100 万行
+
+**QTableWidget**
+
+![全量Item示意](图片素材/Qt模型视图-05-全量Item示意.svg)
+
+完整填充时，为全部单元格创建 Item 对象。
+
+**QTableView**
+
+![按需访问示意](图片素材/Qt模型视图-06-按需访问示意.svg)
+
+按需访问模型数据，重点处理当前可见区域。
+
+当前可见区域（示意）
+
+需要注意的是，`QTableView` 的按需展示并不意味着 Model 会自动分页加载数据。真正的分页、延迟加载、缓存管理，仍然需要你在 Model 中实现。
+
+### **5. 方便实现排序、过滤等扩展功能**
+
+Qt 还提供了 `QSortFilterProxyModel`，可以在 Model 和 View 之间插入一个代理模型。
+
+```cpp
+QSortFilterProxyModel* pProxy =
+    new QSortFilterProxyModel(this);
+
+pProxy->setSourceModel(pModel);
+
+pTable->setModel(pProxy);
+
+pTable->setSortingEnabled(true);
+```
+
+**QTableView**
+
+负责展示
+
+**QSortFilterProxyModel**
+
+负责排序、过滤和索引映射
+
+**PagedTableModel**
+
+负责原始数据管理
+
+这样就可以在不改变原始数据排列顺序的情况下，实现界面上的排序和过滤。
+
+不过，如果 Model 只加载了当前页的数据，代理模型默认也只能对当前暴露的数据进行排序和过滤，而不是对数据库中的全部数据进行操作。
+
+
+## **五、总结**
+
+你可以从三个层面理解 Qt 的这种设计：
+
+- **软件架构层面：** 职责分离、降低耦合，提高代码的可维护性和可扩展性。
+- **C++ 语言层面：** 利用抽象基类、虚函数和多态，实现统一的数据访问接口。
+- **Qt 框架层面：** 利用 Model/View/Delegate 架构和信号槽机制，实现数据按需访问、界面同步更新以及数据复用。
+
+最核心的一句话是：
+
+**Model 决定有什么数据，以及如何获取和管理数据；View 决定如何展示数据。二者通过 Qt 定义的标准接口进行通信，而不需要了解对方的具体实现。**
+# 6. QSignalBlocker
+//QSignalBlocker 是 Qt 提供的一个辅助类，用来临时屏蔽某个对象发出的信号，离开作用域后自动恢复原来的状态。
+QSignalBlocker oBlock(m_pPositionBar);
+
+我们这里这样用：
+{
+    QSignalBlocker oBlock(m_pPositionBar);
+
+    m_pPositionBar->setValue(nPosition);
+}
+执行顺序是：
+1. 创建 oBlock：立即屏蔽 m_pPositionBar 的信号。
+2. 执行 setValue()：定位条数值和显示正常变化，但不会发出 valueChanged。
+3. 离开 {}：`oBlock` 自动析构，恢复定位条原先的信号屏蔽状态。
+
+# 7. 匿名命名空间
+这种写法叫**匿名命名空间**，主要用来放置当前 `.cpp` 文件内部使用的辅助代码。
+
+```cpp
+namespace
+{
+    QString Quote(const QString &strName)
+    {
+        // ...
+    }
+}
+```
+
+可以记住这几个重点：
+
+**1. 控制名字的作用范围**
+
+这里的 `Quote()` 具有内部链接，不会成为供其他 `.cpp` 直接链接调用的接口。其他 `.cpp` 也可以定义自己的同名 `Quote()`，彼此不会冲突。
+
+**2. 当前文件中可以直接调用**
+
+不需要对象，也不需要写命名空间前缀：
+
+```cpp
+QString strSql = QStringLiteral("SELECT COUNT(*) FROM %1")
+                    .arg(Quote(strTableName));
+```
+
+`namespace` 不是函数，这段定义不会自动执行；真正调用 `Quote()` 时，函数体才运行。
+
+**3. 适合放文件内部的辅助函数和常量**
+
+例如：
+
+```cpp
+namespace
+{
+    constexpr int kMaxColumns = 512;
+
+    // 其他仅供本文件使用的辅助函数……
+}
+```
+
+通常放在 `.cpp` 的头文件引用之后、各个成员函数实现之前。
+
+**4. 它不属于 `LargeFileStore` 类**
+
+`Quote()` 是普通的非成员函数：
+
+- 没有 `this`。
+- 不能直接访问 `LargeFileStore` 的私有成员。
+- 需要的数据通过参数传入。
+
+**5. 与具名命名空间的区别**
+
+| 写法 | 主要用途 |
+|---|---|
+| `namespace SqlUtils { ... }` | 为相关代码分组，通常通过 `SqlUtils::函数名` 访问 |
+| `namespace { ... }` | 隐藏当前文件内部的实现细节，本文件中直接调用 |
+
+在这里，`Quote()` 只负责处理传入的名称，其他文件不需要知道它，因此放在匿名命名空间中合适。
